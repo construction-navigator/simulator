@@ -585,7 +585,8 @@ function bestCost(sc,R){return Math.min(...sc.opts.map(o=>costOf(o.items,R)))}
 /* ---------- testikulku ---------- */
 function buildSeq(sess){
   const seq=[];let aiShown=false;
-  if(PRACTICE.length){seq.push({k:'sc',...PRACTICE[0],practice:true,n:1},{k:'aiintro'},{k:'sc',...PRACTICE[1],practice:true,n:2},{k:'ready'});aiShown=true}
+  PRACTICE.forEach((x,i)=>{if(!aiShown&&x.cond==='ai'){seq.push({k:'aiintro'});aiShown=true}seq.push({k:'sc',...x,practice:true,n:i+1})});
+  if(PRACTICE.length)seq.push({k:'ready'});
   sess.order.forEach((x,i)=>{if(!aiShown&&x.cond==='ai'){seq.push({k:'aiintro'});aiShown=true}seq.push({k:'sc',sid:x.sid,cond:x.cond,practice:false,n:i+1})});
   seq.push({k:'survey'},{k:'end'});return seq;
 }
@@ -740,7 +741,7 @@ function vWelcome(){
     </div>
     <ul class="welcome-list">
       <li><b>Kesto ${esc(CONFIG.duration)}.</b>${PRACTICE.length?' Voit keskeyttää ja jatkaa myöhemmin samalla selaimella.':''}</li>
-      <li>${PRACTICE.length?`Ensin kaksi harjoitusta, sitten ${numWord(MEASURED.length).toLowerCase()} häiriötä ja lyhyt loppukysely.`:`${numWord(MEASURED.length)} häiriötä ja lyhyt loppukysely. Osassa häiriöistä käytössäsi on tekoälyavustaja.`}</li>
+      <li>${PRACTICE.length?`Ensin ${PRACTICE.length===1?'yksi harjoitus':'kaksi harjoitusta'}, sitten ${numWord(MEASURED.length).toLowerCase()} häiriötä ja lyhyt loppukysely.`:`${numWord(MEASURED.length)} häiriötä ja lyhyt loppukysely. Osassa häiriöistä käytössäsi on tekoälyavustaja.`}</li>
       <li>Jokaisessa häiriössä päätät ensin, mitä tehdään, ja sitten kirjoitat lyhyen viestin jokaiselle, jota päätös koskee.</li>
       <li>Vastaukset käsitellään nimettöminä. Simulaattori mittaa ajan automaattisesti${CONFIG.web3formsKey?', ja tulokset lähtevät lopuksi automaattisesti testin järjestäjille':''}.</li>
     </ul>
@@ -759,17 +760,18 @@ function vWelcome(){
   </section></main>`;
 }
 function vAiIntro(){
+  const nx=S.seq[S.pos+1]||{};const pr=!!nx.practice;
   return `<main class="wrap center panel pad stack fade">
-    <span class="label">${PRACTICE.length?'Harjoitus 1/2 valmis':'Tekoälyavustaja'}</span><h1>Seuraavaksi tekoälyavustajan kanssa</h1>
-    <div class="script"><p>${PRACTICE.length?'Toisessa harjoituksessa':'Seuraavassa häiriössä'} näet tilannetietojen vieressä <b>Navigator-avustajan</b>. Se näyttää tilannekuvan, vaikutusketjun ja muutaman vaihtoehdon, joille se on arvioinut aikataulu- ja kustannusvaikutuksen, sekä suosituksensa.</p>
+    <span class="label">${pr&&nx.n>1?`Harjoitus ${nx.n-1}/${PRACTICE.length} valmis`:'Tekoälyavustaja'}</span><h1>Seuraavaksi tekoälyavustajan kanssa</h1>
+    <div class="script"><p>${pr?(nx.n===2?'Toisessa harjoituksessa':'Seuraavassa harjoituksessa'):'Seuraavassa häiriössä'} näet tilannetietojen vieressä <b>Navigator-avustajan</b>. Se näyttää tilannekuvan, vaikutusketjun ja muutaman vaihtoehdon, joille se on arvioinut aikataulu- ja kustannusvaikutuksen, sekä suosituksensa.</p>
     <p>Kun olet tehnyt päätöksen, avustaja valitsee vastaanottajat ja kirjoittaa jokaiselle oman viestiluonnoksen. Voit muokata viestejä sekä lisätä tai poistaa vastaanottajia.</p>
     <p>Päätös on aina sinun. Avustaja voi olla väärässä, ja voit tarkistaa sen tiedot välilehdiltä.</p></div>
-    <div><button class="btn" data-act="next">${PRACTICE.length?'Aloita harjoitus 2':'Jatka'}</button></div></main>`;
+    <div><button class="btn" data-act="next">${pr?'Aloita harjoitus '+nx.n:'Jatka'}</button></div></main>`;
 }
 function vReady(){
   return `<main class="wrap center panel pad stack fade">
-    <span class="label">Harjoitukset valmiit</span><h1>Varsinaiset häiriöt alkavat</h1>
-    <div class="script"><p>Seuraavaksi ratkaiset kuusi häiriötä. Kolmessa niistä tekoälyavustaja on käytössä, kolmessa ei. Jokaisen häiriön yläreunassa näkyy, onko avustaja käytössä.</p>
+    <span class="label">${PRACTICE.length===1?'Harjoitus valmis':'Harjoitukset valmiit'}</span><h1>Varsinaiset häiriöt alkavat</h1>
+    <div class="script"><p>Seuraavaksi ratkaiset ${numWord(MEASURED.length).toLowerCase()} häiriötä. ${MEASURED.length===2?'Toisessa niistä tekoälyavustaja on käytössä, toisessa ei.':'Kolmessa niistä tekoälyavustaja on käytössä, kolmessa ei.'} Jokaisen häiriön yläreunassa näkyy, onko avustaja käytössä.</p>
     <p>Toimi niin kuin toimisit oikealla työmaalla. Aika mitataan, mutta oikea ratkaisu on tärkeämpi kuin nopeus. Voit vielä muuttaa päätöstäsi, kun kirjoitat viestejä.</p><p>Häiriöilmoituksen kello käy nopeutettuna: yksi minuutti vastaa noin kymmentä minuuttia työmaalla. Osa tilanteista on aikakriittisiä.</p></div>
     <div><button class="btn" data-act="next">Aloita</button></div></main>`;
 }
@@ -848,7 +850,7 @@ function decideHtml(){
 function vScenario(){
   const c=S.cur,sc=SC[c.sid];
   const cond=`<div class="condbar ${c.cond==='ai'?'ai':''}"><span>${c.cond==='ai'?'Tekoälyavustaja käytössä':'Ilman tekoälyä'}</span>${c.practice?'<span class="sub">Harjoitus, ei lasketa tuloksiin</span>':''}</div>`;
-  const guide=(c.practice||!PRACTICE.length)?`<div class="guide"><b>Näin edetään:</b> ${c.cond==='ai'?'1) Lue ilmoitus · 2) Katso avustajan suositus ja tarkista tarvittaessa tiedot · 3) Valitse, mitä teet · 4) Tarkista avustajan viestiluonnokset ja lähetä · 5) Arvioi varmuutesi':'1) Lue ilmoitus · 2) Tutki tiedot välilehdiltä · 3) Valitse, mitä teet · 4) Valitse vastaanottajat ja kirjoita jokaiselle viesti · 5) Arvioi varmuutesi'}</div>`:'';
+  const guide=(c.practice||PRACTICE.length<2)?`<div class="guide"><b>Näin edetään:</b> ${c.cond==='ai'?'1) Lue ilmoitus · 2) Katso avustajan suositus ja tarkista tarvittaessa tiedot · 3) Valitse, mitä teet · 4) Tarkista avustajan viestiluonnokset ja lähetä · 5) Arvioi varmuutesi':'1) Lue ilmoitus · 2) Tutki tiedot välilehdiltä · 3) Valitse, mitä teet · 4) Valitse vastaanottajat ja kirjoita jokaiselle viesti · 5) Arvioi varmuutesi'}</div>`:'';
   return `<main class="wrap fade">
     <div class="alertcard">${cond}<div class="alert" role="alert"><span class="clock" id="simclock">${esc(sc.when)}</span><span class="from">Häiriöilmoitus · ${esc(sc.alert[0])}</span><span class="txt">${esc(sc.alert[1])}</span></div></div>${guide}
     <div class="scgrid">

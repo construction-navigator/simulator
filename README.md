@@ -40,7 +40,7 @@ Valitse jokin seuraavista:
 3. Valitse *Settings → Pages*, aseta *Source: Deploy from a branch* ja *Branch: main / (root)*, ja tallenna.
 4. Simulaattori on hetken kuluttua osoitteessa `https://<käyttäjä tai organisaatio>.github.io/<repositoryn nimi>/`.
 
-Nykyiset osoitteet: täysi testi `https://construction-navigator.github.io/simulator/` ja lyhyt yleisötesti (kaksi häiriötä) `https://construction-navigator.github.io/`. Vanha osoite `ottoda1126.github.io/construction-navigator/` ohjaa täyteen testiin.
+Nykyiset osoitteet: täysi testi `https://construction-navigator.github.io/simulator/` ja lyhyt yleisötesti (yksi harjoitus ja kaksi häiriötä) `https://construction-navigator.github.io/`. Vanha osoite `ottoda1126.github.io/construction-navigator/` ohjaa täyteen testiin.
 
 Repositoryn omistajuuden voi siirtää toiselle käyttäjälle tai organisaatiolle kohdasta *Settings → Transfer ownership*.
 
