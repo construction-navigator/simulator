@@ -38,7 +38,9 @@ Valitse jokin seuraavista:
 1. Luo GitHubissa uusi julkinen repository, esimerkiksi `construction-navigator`.
 2. Lataa `index.html` ja `README.md` kohdasta *Add file → Upload files*.
 3. Valitse *Settings → Pages*, aseta *Source: Deploy from a branch* ja *Branch: main / (root)*, ja tallenna.
-4. Simulaattori on hetken kuluttua osoitteessa `https://<käyttäjä tai organisaatio>.github.io/construction-navigator/`.
+4. Simulaattori on hetken kuluttua osoitteessa `https://<käyttäjä tai organisaatio>.github.io/<repositoryn nimi>/`.
+
+Nykyiset osoitteet: täysi testi `https://construction-navigator.github.io/simulator/` ja lyhyt yleisötesti (kaksi häiriötä) `https://construction-navigator.github.io/`. Vanha osoite `ottoda1126.github.io/construction-navigator/` ohjaa täyteen testiin.
 
 Repositoryn omistajuuden voi siirtää toiselle käyttäjälle tai organisaatiolle kohdasta *Settings → Transfer ownership*.
 
@@ -78,7 +80,13 @@ Tekoälytilanteissa avustaja näyttää tilannekuvan, vaikutusketjun ja 2–3 va
 
 ## 4. Tulosten keruu ja käsittely
 
-### Google-lomake (suositus)
+### Automaattinen sähköposti (käytössä)
+
+Kun asetuksessa `web3formsKey` on Web3Formsin pääsyavain, tulokset lähtevät testin lopussa automaattisesti avaimeen liitettyyn sähköpostiosoitteeseen. Testaajan ei tarvitse tehdä mitään. Viestissä on luettava yhteenveto (ajat, ratkaisut, loppukysely) ja tuloskoodi, jonka voi liittää tulosnäkymän kohtaan **Tuo tulokset**. Viestin otsikosta näkee, tuliko tulos lyhyestä vai täydestä testistä.
+
+Avaimen saa osoitteesta web3forms.com antamalla sähköpostiosoitteen, johon tulokset halutaan. Ilmaisversiossa on 250 lähetystä kuukaudessa. Jos lähetys epäonnistuu, testaaja voi yrittää uudelleen tai lähettää tulokset itse sähköpostilla.
+
+### Google-lomake
 
 Tulokset tallentuvat automaattisesti Google-taulukkoon, eikä testaajan tarvitse lähettää mitään.
 
@@ -129,6 +137,8 @@ Asetukset ovat `index.html`-tiedoston ensimmäisen `<script>`-lohkon alussa (`CO
 | Asetus | Tarkoitus |
 |---|---|
 | `project` | Teksti aloitussivun yläreunassa |
+| `web3formsKey` | Web3Formsin pääsyavain. Tulokset lähtevät automaattisesti sähköpostiin (ks. kohta 4). Ohittaa `googleFormLink`- ja `submitUrl`-asetukset. |
+| `testName`, `duration`, `storageKey` | Testin nimi tulosviestissä, kesto aloitussivulla ja selaimen tallennusavain. Lyhyellä ja täydellä testillä on eri tallennusavain. |
 | `googleFormLink` | Google-lomakkeen esitäytetty linkki. Tulokset lähetetään lomakkeelle automaattisesti (ks. kohta 4). |
 | `contactName`, `contactEmail` | Kenelle testaaja lähettää tulokset. Jos tyhjä, testaajaa pyydetään vastaamaan viestiin, jossa hän sai linkin. |
 | `submitUrl` | Oman palvelun osoite Google-lomakkeen sijaan (ks. kohta 4) |

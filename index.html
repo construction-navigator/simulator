@@ -267,6 +267,14 @@ const CONFIG={
   contactEmail:'otto.dahlberg@metropolia.fi',
   /* Vaihtoehto Google-lomakkeelle: oma palvelu, johon tulokset lähetetään HTTP POST -pyyntönä (JSON). */
   submitUrl:'',
+  /* Tulosten automaattinen lähetys sähköpostiin Web3Formsin kautta (web3forms.com).
+     Liitä tähän pääsyavain (Access Key). Tulokset lähtevät avaimen sähköpostiosoitteeseen heti testin lopussa.
+     Jos tyhjä, testaaja lähettää tulokset itse sähköpostilla. */
+  web3formsKey:'378f6aa2-467d-4f78-83c5-36b5d57f6e41',
+  /* Testin nimi tulosviestin otsikossa, kesto aloitussivulla ja selaimen tallennusavain (eri jokaiselle testiversiolle) */
+  testName:'Koko testi',
+  duration:'noin 25–30 minuuttia',
+  storageKey:'cnsim3',
   /* Alatunnisteen teksti */
   about:'Construction Navigator -konseptin testisimulaattori. Metropolia Ammattikorkeakoulu, innovaatioprojekti 2026, Trimble Finland Oy:n toimeksiannosta.'
 };
@@ -506,6 +514,7 @@ const MEASURED=['S1','S3','S5','S4','S2','S6'];                   // mitattavat 
    jokainen häiriö ratkaistaan versiossa A ilman tekoälyä ja versiossa B sen kanssa, tai päinvastoin.
    Versio arvotaan testaajalle, tai sen voi määrätä linkillä (…#a tai …#b). */
 const AI_VERSIONS={A:['S3','S4','S2'],B:['S1','S5','S6']};
+const SURVEY=['use','trust','ease','real'];                        // loppukyselyn asteikkokysymykset (use, trust, ease, real)
 const SPEED=10;                                                    // simulaatiokellon nopeus: 1 min = 10 min työmaalla
 /* ===================== MUOKATTAVA OSA PÄÄTTYY ===================== */
 
@@ -518,12 +527,12 @@ const TABDESC={aikataulu:'Päivän ja viikon työvaiheet',toimitukset:'Kuormat, 
 const STW={v:'Valmis',l:'Asennettu',s:'Odottaa laattoja',k:'Seinät kesken','-':''};
 const STN={v:'Valmis, laatat juotettu',l:'Laatat asennettu, juotokset kesken',s:'Seinät valmiit, odottaa laattoja',k:'Seinät kesken','-':'Ei aloitettu'};
 const STL={late:'Myöhässä',risk:'Vaarassa',done:'Valmis'};
-const ROLES=['Työnjohtaja','Vastaava työnjohtaja','Projekti-insinööri','Työmaainsinööri','Tuotannonsuunnittelija','Muu rakennusalan ammattilainen','Opiskelija'];
-const GROUPS={all:'Kaikki',pro:'Ammattilaiset',student:'Opiskelijat'};
+const ROLES=['Työnjohtaja','Vastaava työnjohtaja','Projekti-insinööri','Työmaainsinööri','Tuotannonsuunnittelija','Muu rakennusalan ammattilainen','Opiskelija','Muu'];
+const GROUPS={all:'Kaikki',pro:'Ammattilaiset',student:'Opiskelijat',other:'Muut'};
 const RNAME=Object.fromEntries(RECIP.map(r=>[r.id,r.n]));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const app=document.getElementById('app');
-const LS_CUR='cnsim3-current',LS_RUNS='cnsim3-runs';
+const LS_CUR=(CONFIG.storageKey||'cnsim3')+'-current',LS_RUNS=(CONFIG.storageKey||'cnsim3')+'-runs';
 const S={screen:'welcome',db:null,dl:null,owner:false,ready:false,runs:[],
   cfg:{rates:{...DEFAULT_RATES},calc:{perMonth:4,sites:1,foremanRate:65}},
   sess:null,seq:[],pos:0,cur:null,form:{nick:'',role:'',exp:''},resume:null,
@@ -569,14 +578,15 @@ const simTime=(sc,ms)=>{const day=sc.when.split(' ')[0];const m=sc.start+Math.fl
 const fmtMin=m=>Math.floor(m/60)+'.'+String(m%60).padStart(2,'0');
 function toast(t){let el=document.getElementById('toast');if(!el)return;el.textContent=t;el.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>{el.hidden=true},2600)}
 function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function groupOf(s){return s.role==='Opiskelija'?'student':'pro'}
+function groupOf(s){return s.role==='Opiskelija'?'student':s.role==='Muu'?'other':'pro'}
 function costOf(items,R){R=R||S.cfg.rates;return (items||[]).reduce((t,i)=>t+(i.k==='eur'?i.q:i.q*(+R[i.k]||0)),0)}
 function bestCost(sc,R){return Math.min(...sc.opts.map(o=>costOf(o.items,R)))}
 
 /* ---------- testikulku ---------- */
 function buildSeq(sess){
-  const seq=[{k:'sc',...PRACTICE[0],practice:true,n:1},{k:'aiintro'},{k:'sc',...PRACTICE[1],practice:true,n:2},{k:'ready'}];
-  sess.order.forEach((x,i)=>seq.push({k:'sc',sid:x.sid,cond:x.cond,practice:false,n:i+1}));
+  const seq=[];let aiShown=false;
+  if(PRACTICE.length){seq.push({k:'sc',...PRACTICE[0],practice:true,n:1},{k:'aiintro'},{k:'sc',...PRACTICE[1],practice:true,n:2},{k:'ready'});aiShown=true}
+  sess.order.forEach((x,i)=>{if(!aiShown&&x.cond==='ai'){seq.push({k:'aiintro'});aiShown=true}seq.push({k:'sc',sid:x.sid,cond:x.cond,practice:false,n:i+1})});
   seq.push({k:'survey'},{k:'end'});return seq;
 }
 function newSession(){
@@ -622,10 +632,35 @@ async function finishSession(){
   if(S.owner&&S.db){try{await chain;await S.db.doc('runs3/'+S.sess.id).set(JSON.parse(JSON.stringify(S.sess)));S.saved='db'}catch(e){S.saved='koodi'}}
   else{let st='koodi';saveLocalRun(S.sess);S.runs=localRuns();
     if(!IN_CLAUDE()){const gf=googleForm();
-      if(gf&&S.code){try{await fetch(gf.url,{method:'POST',mode:'no-cors',body:new URLSearchParams({[gf.field]:S.code})});st='lomake'}catch(e){}}
+      if(CONFIG.web3formsKey){if(await sendMail())st='lahetetty'}
+      else if(gf&&S.code){try{await fetch(gf.url,{method:'POST',mode:'no-cors',body:new URLSearchParams({[gf.field]:S.code})});st='lomake'}catch(e){}}
       else if(CONFIG.submitUrl){try{const res=await fetch(CONFIG.submitUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'cnsim3',run:S.sess})});if(res.ok)st='lahetetty'}catch(e){}}}
     S.saved=st}
   if(S.screen==='end')render();
+}
+
+/* ---------- tulosten lähetys sähköpostiin (Web3Forms) ---------- */
+function mailSummary(s){
+  const rows=measuredOf(s,DEFAULT_RATES);const ql=q=>q===2?'Paras':q===1?'Hyväksyttävä':'Huono';
+  const L=[];
+  L.push('Testi: '+(CONFIG.testName||'')+' · versio '+s.ver);
+  L.push('Rooli: '+(s.role||'–')+' · työkokemus '+(s.exp===''||s.exp==null?'–':s.exp+' v')+(s.nick?' · nimimerkki '+s.nick:''));
+  L.push('');
+  rows.forEach(r=>L.push(r.n+'. '+r.sc.title+' – '+(r.cond==='ai'?'tekoälyn kanssa':'ilman tekoälyä')+': päätös '+fmtT(r.tDec)+', yhteensä '+fmtT(r.tTot)+', ratkaisu '+ql(r.q)+', tavoitettu '+r.reached+'/'+r.req+', ylimääräinen kustannus '+fmtE(round50(r.excess))+', varmuus '+(r.conf||'–')+'/5'));
+  const a=rows.filter(r=>r.cond==='ilman'),b=rows.filter(r=>r.cond==='ai');
+  if(a.length&&b.length){L.push('');L.push('Kokonaisaika, mediaani: ilman tekoälyä '+fmtT(median(a.map(r=>r.tTot)))+' · tekoälyn kanssa '+fmtT(median(b.map(r=>r.tTot))))}
+  const sv=s.survey||{};
+  L.push('');L.push('Loppukysely: '+SURVEY.map(k=>({use:'hyödyllisyys',trust:'luottamus',ease:'helppokäyttöisyys',real:'realistisuus'}[k])+' '+(sv[k]||'–')+'/5').join(', '));
+  if(sv.comment)L.push('Kommentit: '+sv.comment);
+  return L.join('\n');
+}
+async function sendMail(){
+  if(!CONFIG.web3formsKey||!S.sess)return false;
+  const s=S.sess;
+  const body={access_key:CONFIG.web3formsKey,subject:'Simulaatiotestin tulokset – '+(CONFIG.testName||'')+(s.nick?' – '+s.nick:''),from_name:'Construction Navigator -simulaattori',
+    'Yhteenveto':mailSummary(s),'Tuloskoodi (liitä tulosnäkymään #tulokset)':S.code||''};
+  try{const res=await fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
+    const j=await res.json().catch(()=>({}));return !!(res.ok&&j.success!==false)}catch(e){return false}
 }
 
 /* ---------- tuloskoodi ---------- */
@@ -680,9 +715,9 @@ function topbar(){
   let right='';const it=S.seq[S.pos];
   if(['scenario','aiintro','ready','survey'].includes(S.screen)&&S.sess){
     const done=(S.sess.results||[]).filter(r=>!r.practice).length;
-    let lab='';if(S.screen==='scenario')lab=S.cur.practice?`Harjoitus ${S.cur.n}/2`:`Häiriö ${S.cur.n}/6`;else if(S.screen==='survey')lab='Loppukysely';else lab='Välivaihe';
+    let lab='';if(S.screen==='scenario')lab=S.cur.practice?`Harjoitus ${S.cur.n}/${PRACTICE.length}`:`Häiriö ${S.cur.n}/${MEASURED.length}`;else if(S.screen==='survey')lab='Loppukysely';else lab='Välivaihe';
     const curN=S.screen==='scenario'&&!S.cur.practice?S.cur.n:0;
-    right=`<div class="prog"><span class="label">${lab}</span><span class="dots" aria-hidden="true">${[1,2,3,4,5,6].map(i=>`<i class="${i<=done?'on':''} ${i===curN?'cur':''}"></i>`).join('')}</span>
+    right=`<div class="prog"><span class="label">${lab}</span><span class="dots" aria-hidden="true">${MEASURED.map((_,j)=>j+1).map(i=>`<i class="${i<=done?'on':''} ${i===curN?'cur':''}"></i>`).join('')}</span>
       </div>`;
   }else if((S.owner&&['welcome','results','end'].includes(S.screen))||S.screen==='results'){
     right=`<nav class="nav" aria-label="Näkymät"><button data-act="nav" data-s="welcome" aria-current="${S.screen==='welcome'}">Testi</button><button data-act="nav" data-s="results" aria-current="${S.screen==='results'}">Tulokset (${S.runs.length})</button></nav>`;
@@ -691,6 +726,7 @@ function topbar(){
 }
 
 /* ---------- testaajan näkymät ---------- */
+const numWord=n=>({2:'Kaksi',3:'Kolme',4:'Neljä',5:'Viisi',6:'Kuusi'})[n]||String(n);
 function vWelcome(){
   const f=S.form;const r=S.resume;
   const done=r?(r.sess.results||[]).filter(x=>!x.practice).length:0;
@@ -703,13 +739,13 @@ function vWelcome(){
       <p>Tutkimme, nopeuttaako ja parantaako tekoälyn tuottama tilannekuva ja ehdotus päätöksentekoa. Osassa tilanteista käytössäsi on tekoälyavustaja, osassa ei.</p>
     </div>
     <ul class="welcome-list">
-      <li><b>Kesto noin 25–30 minuuttia.</b> Voit keskeyttää ja jatkaa myöhemmin samalla selaimella.</li>
-      <li>Ensin kaksi harjoitusta, sitten kuusi häiriötä ja lyhyt loppukysely.</li>
+      <li><b>Kesto ${esc(CONFIG.duration)}.</b>${PRACTICE.length?' Voit keskeyttää ja jatkaa myöhemmin samalla selaimella.':''}</li>
+      <li>${PRACTICE.length?`Ensin kaksi harjoitusta, sitten ${numWord(MEASURED.length).toLowerCase()} häiriötä ja lyhyt loppukysely.`:`${numWord(MEASURED.length)} häiriötä ja lyhyt loppukysely. Osassa häiriöistä käytössäsi on tekoälyavustaja.`}</li>
       <li>Jokaisessa häiriössä päätät ensin, mitä tehdään, ja sitten kirjoitat lyhyen viestin jokaiselle, jota päätös koskee.</li>
-      <li>Vastaukset käsitellään nimettöminä. Simulaattori mittaa ajan automaattisesti.</li>
+      <li>Vastaukset käsitellään nimettöminä. Simulaattori mittaa ajan automaattisesti${CONFIG.web3formsKey?', ja tulokset lähtevät lopuksi automaattisesti testin järjestäjille':''}.</li>
     </ul>
   </section>
-  ${r?`<section class="panel pad stack resume"><h2>Jatka keskeneräistä testiä</h2><p>Olet ratkaissut ${done}/6 häiriötä. Voit jatkaa siitä, mihin jäit.</p>
+  ${r?`<section class="panel pad stack resume"><h2>Jatka keskeneräistä testiä</h2><p>Olet ratkaissut ${done}/${MEASURED.length} häiriötä. Voit jatkaa siitä, mihin jäit.</p>
     <div class="row"><button class="btn" data-act="resume">Jatka testiä</button><button class="btn ghost" data-act="discard">Aloita alusta</button></div></section>`:''}
   <section class="panel pad stack">
     <h2>Taustatiedot</h2>
@@ -724,11 +760,11 @@ function vWelcome(){
 }
 function vAiIntro(){
   return `<main class="wrap center panel pad stack fade">
-    <span class="label">Harjoitus 1/2 valmis</span><h1>Seuraavaksi tekoälyavustajan kanssa</h1>
-    <div class="script"><p>Toisessa harjoituksessa näet tilannetietojen vieressä <b>Navigator-avustajan</b>. Se näyttää tilannekuvan, vaikutusketjun ja muutaman vaihtoehdon, joille se on arvioinut aikataulu- ja kustannusvaikutuksen, sekä suosituksensa.</p>
+    <span class="label">${PRACTICE.length?'Harjoitus 1/2 valmis':'Tekoälyavustaja'}</span><h1>Seuraavaksi tekoälyavustajan kanssa</h1>
+    <div class="script"><p>${PRACTICE.length?'Toisessa harjoituksessa':'Seuraavassa häiriössä'} näet tilannetietojen vieressä <b>Navigator-avustajan</b>. Se näyttää tilannekuvan, vaikutusketjun ja muutaman vaihtoehdon, joille se on arvioinut aikataulu- ja kustannusvaikutuksen, sekä suosituksensa.</p>
     <p>Kun olet tehnyt päätöksen, avustaja valitsee vastaanottajat ja kirjoittaa jokaiselle oman viestiluonnoksen. Voit muokata viestejä sekä lisätä tai poistaa vastaanottajia.</p>
     <p>Päätös on aina sinun. Avustaja voi olla väärässä, ja voit tarkistaa sen tiedot välilehdiltä.</p></div>
-    <div><button class="btn" data-act="next">Aloita harjoitus 2</button></div></main>`;
+    <div><button class="btn" data-act="next">${PRACTICE.length?'Aloita harjoitus 2':'Jatka'}</button></div></main>`;
 }
 function vReady(){
   return `<main class="wrap center panel pad stack fade">
@@ -786,7 +822,7 @@ function decideHtml(){
   const steps=['Päätös','Tiedotus','Varmuus'].map((n,i)=>`<span class="${c.step===i+1?'on':c.step>i+1?'done':''}">${i+1} ${n}</span>`).join('');
   const chosen=c.choice?sc.opts.find(o=>o.id===c.choice):null;
   let body='';
-  const hint=['',c.cond==='ai'?'Valitse, mitä teet. Voit noudattaa avustajan suositusta tai valita toisin.':'Tutki tiedot vasemmalta ja valitse, mitä teet.',
+  const hint=['',c.cond==='ai'?'Valitse, mitä teet. Voit noudattaa avustajan suositusta tai valita toisin.':'Tutki tiedot välilehdiltä ja valitse, mitä teet.',
     c.cond==='ai'?'Avustaja valitsi vastaanottajat ja kirjoitti luonnokset. Tarkista, muokkaa tarvittaessa ja lähetä.':'Valitse, kenelle ilmoitat, ja kirjoita jokaiselle lyhyt viesti.','Viimeinen vaihe: kuinka varma olet päätöksestäsi?'][c.step];
   body+=`<p class="stephint">${hint}</p>`;
   if(c.step===1){
@@ -812,7 +848,7 @@ function decideHtml(){
 function vScenario(){
   const c=S.cur,sc=SC[c.sid];
   const cond=`<div class="condbar ${c.cond==='ai'?'ai':''}"><span>${c.cond==='ai'?'Tekoälyavustaja käytössä':'Ilman tekoälyä'}</span>${c.practice?'<span class="sub">Harjoitus, ei lasketa tuloksiin</span>':''}</div>`;
-  const guide=c.practice?`<div class="guide"><b>Näin edetään:</b> ${c.cond==='ai'?'1) Lue ilmoitus · 2) Katso avustajan suositus ja tarkista tarvittaessa tiedot · 3) Valitse oikealta, mitä teet · 4) Tarkista avustajan viestiluonnokset ja lähetä · 5) Arvioi varmuutesi':'1) Lue ilmoitus · 2) Tutki tiedot vasemmalta · 3) Valitse oikealta, mitä teet · 4) Valitse vastaanottajat ja kirjoita jokaiselle viesti · 5) Arvioi varmuutesi'}</div>`:'';
+  const guide=(c.practice||!PRACTICE.length)?`<div class="guide"><b>Näin edetään:</b> ${c.cond==='ai'?'1) Lue ilmoitus · 2) Katso avustajan suositus ja tarkista tarvittaessa tiedot · 3) Valitse, mitä teet · 4) Tarkista avustajan viestiluonnokset ja lähetä · 5) Arvioi varmuutesi':'1) Lue ilmoitus · 2) Tutki tiedot välilehdiltä · 3) Valitse, mitä teet · 4) Valitse vastaanottajat ja kirjoita jokaiselle viesti · 5) Arvioi varmuutesi'}</div>`:'';
   return `<main class="wrap fade">
     <div class="alertcard">${cond}<div class="alert" role="alert"><span class="clock" id="simclock">${esc(sc.when)}</span><span class="from">Häiriöilmoitus · ${esc(sc.alert[0])}</span><span class="txt">${esc(sc.alert[1])}</span></div></div>${guide}
     <div class="scgrid">
@@ -823,14 +859,13 @@ function vScenario(){
 }
 function scaleQ(id,q,lo,hi){const v=S.sess.survey?.[id];
   return `<div class="field"><span><b>${q}</b></span><div class="conf">${[1,2,3,4,5].map(n=>`<button data-act="sv" data-k="${id}" data-v="${n}" aria-pressed="${v===n}">${n}</button>`).join('')}</div><div class="scale"><span>1 = ${lo}</span><span>5 = ${hi}</span></div></div>`}
+const SVQ={use:['Kuinka hyödyllisiä avustajan ehdotukset olivat?','ei lainkaan','erittäin hyödyllisiä'],trust:['Kuinka paljon luotit avustajan ehdotuksiin?','en lainkaan','täysin'],
+  ease:['Kuinka helppoa avustajan käyttö oli?','erittäin vaikeaa','erittäin helppoa'],real:['Kuinka realistisilta häiriötilanteet tuntuivat?','ei lainkaan','täysin realistisilta']};
 function vSurvey(){
   const sv=S.sess.survey||{};
   return `<main class="wrap center panel pad stack fade">
     <span class="label">Lopuksi</span><h1>Loppukysely</h1>
-    ${scaleQ('use','Kuinka hyödyllisiä avustajan ehdotukset olivat?','ei lainkaan','erittäin hyödyllisiä')}
-    ${scaleQ('trust','Kuinka paljon luotit avustajan ehdotuksiin?','en lainkaan','täysin')}
-    ${scaleQ('ease','Kuinka helppoa avustajan käyttö oli?','erittäin vaikeaa','erittäin helppoa')}
-    ${scaleQ('real','Kuinka realistisilta häiriötilanteet tuntuivat?','ei lainkaan','täysin realistisilta')}
+    ${SURVEY.map(k=>scaleQ(k,...SVQ[k])).join('')}
     <div class="field"><label for="sv-com"><b>Kommentit</b> <span class="muted">(vapaaehtoinen)</span></label><textarea id="sv-com" data-sv="comment" rows="4" placeholder="Mikä oli epärealistista, mitä puuttui tai mitä tällaisen työkalun pitäisi osata?">${esc(sv.comment||'')}</textarea></div>
     <p class="err" id="sv-err" hidden></p>
     <div><button class="btn" data-act="survey-done">Valmis</button></div></main>`;
@@ -846,9 +881,9 @@ function vEnd(){
     <details class="sd"><summary>Lähetys ei onnistunut? Kopioi tulokset tästä</summary><p class="note" style="margin:10px 0">Jos saat meiltä viestin, että tulokset eivät tulleet perille, kopioi tämä teksti ja lähetä se meille sähköpostilla.</p>
     <textarea class="codebox" id="codebox" readonly>${esc(S.code||'')}</textarea><div class="row" style="margin-top:8px"><button class="btn ghost" data-act="copycode">Kopioi tulokset</button></div></details></section>`;
   else if(S.saved==='db')send=`<section class="panel pad stack"><div class="status ok"><i></i>Tulokset on tallennettu tulosnäkymään.</div></section>`;
-  else if(S.saved==='lahetetty')send=`<section class="panel pad stack"><div class="status ok"><i></i>Tulokset on lähetetty. Kiitos!</div></section>`;
+  else if(S.saved==='lahetetty')send=`<section class="panel pad stack"><div class="status ok"><i></i>Tulokset on lähetetty automaattisesti. Sinun ei tarvitse tehdä muuta.</div></section>`;
   else send=`<section class="panel pad stack sendbox"><h2>Lähetä tulokset meille</h2>
-    <p>Tulokset ovat vielä vain tällä selaimella. Lähetä ne meille näin:</p>
+    ${CONFIG.web3formsKey?`<p>Automaattinen lähetys ei onnistunut. Tarkista verkkoyhteys ja yritä uudelleen.</p><div><button class="btn" data-act="resend">Lähetä tulokset</button></div><p class="note">Jos lähetys ei vieläkään onnistu, lähetä tulokset sähköpostilla:</p>`:`<p>Tulokset ovat vielä vain tällä selaimella. Lähetä ne meille näin:</p>`}
     <ol class="welcome-list"><li>Paina <b>Kopioi tulokset</b>.</li><li>Liitä teksti sähköpostiin ja lähetä se ${to}.</li></ol>
     ${S.code?`<textarea class="codebox" id="codebox" readonly>${esc(S.code)}</textarea>
     <div class="row"><button class="btn" data-act="copycode">Kopioi tulokset</button>${CONFIG.contactEmail&&!IN_CLAUDE()?`<a class="btn ghost" href="mailto:${encodeURIComponent(CONFIG.contactEmail)}?subject=${encodeURIComponent('Simulaatiotestin tulokset'+(S.sess.nick?' – '+S.sess.nick:''))}&body=${encodeURIComponent((S.code||'').length<1800?S.code:'Liitä tulokset tähän.')}">Avaa sähköposti</a>`:''}${canSaveFile()?'<button class="btn ghost" data-act="savecode">Tallenna tiedostona</button>':''}</div>
@@ -947,7 +982,7 @@ function vResults(){
     <div class="panel kpi"><span class="label">Ylimääräinen kustannus, ka</span><div class="v num">${fmtE(mean(A.map(r=>r.excess)))} → ${fmtE(mean(B.map(r=>r.excess)))}</div><span class="note">ilman → tekoäly</span></div></div>`;
   const list=`<section class="panel pad stack"><div><h2>Testaajat</h2><p class="note">Avaa testaajan omat tulokset tunnusta painamalla.</p></div><div class="tscroll"><table><thead><tr><th>Testaaja</th><th>Rooli</th><th class="num">Kokemus</th><th>Ryhmä</th><th>Versio</th><th>Aloitettu</th><th>Lähde</th><th>Tila</th><th></th></tr></thead><tbody>
     ${[...runs].sort((x,y)=>y.startedAt-x.startedAt).map(s=>`<tr><td><button class="linkbtn" data-act="open" data-id="${esc(s.id)}">${esc(s.nick||'Nimetön')}</button></td><td>${esc(s.role)}</td><td class="num">${esc(s.exp)} v</td><td>${GROUPS[groupOf(s)]}</td><td class="mono">${esc(s.ver||'–')}</td><td class="mono">${fmtDate(s.startedAt)}</td><td>${s.src==='koodi'?'Tuotu':'Oma selain'}</td>
-    <td>${s.status==='valmis'?'<span class="st done">Valmis</span>':`<span class="st risk">Kesken ${(s.results||[]).filter(r=>!r.practice).length}/6</span>`}</td>
+    <td>${s.status==='valmis'?'<span class="st done">Valmis</span>':`<span class="st risk">Kesken ${(s.results||[]).filter(r=>!r.practice).length}/${MEASURED.length}</span>`}</td>
     <td><button class="btn ${S.confirmDel===s.id?'danger':'ghost'} small" data-act="del" data-id="${esc(s.id)}">${S.confirmDel===s.id?'Vahvista poisto':'Poista'}</button></td></tr>`).join('')}</tbody></table></div></section>`;
   const cmp=`<section class="panel pad stack"><h2>Ilman tekoälyä vs. tekoälyn kanssa</h2>${cmpTable(A,B)}<p class="note">Vihreä ero on tekoälyn eduksi ja punainen ilman tekoälyä tehdyn eduksi.</p></section>`;
   const scRows=MEASURED.map(sid=>{const sc=SC[sid];const a=A.filter(r=>r.sid===sid),b=B.filter(r=>r.sid===sid);
@@ -1077,8 +1112,9 @@ app.addEventListener('click',async e=>{
   if(a==='finish'){if(S.cur.conf)finishScenario();return}
   if(a==='sv'){S.sess.survey={...(S.sess.survey||{}),[b.dataset.k]:+b.dataset.v};b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));return}
   if(a==='survey-done'){const sv=S.sess.survey||{};const err=document.getElementById('sv-err');
-    if(!sv.use||!sv.trust||!sv.ease||!sv.real){err.textContent='Vastaa neljään asteikkokysymykseen.';err.hidden=false;return}
+    if(SURVEY.some(k=>!sv[k])){err.textContent='Vastaa kaikkiin asteikkokysymyksiin.';err.hidden=false;return}
     persist();advance();return}
+  if(a==='resend'){b.disabled=true;b.textContent='Lähetetään…';if(await sendMail()){S.saved='lahetetty';render()}else{b.disabled=false;b.textContent='Lähetä tulokset';toast('Lähetys ei onnistunut. Kopioi tulokset ja lähetä ne sähköpostilla.')}return}
   if(a==='copycode'){const ta=document.getElementById('codebox');try{await navigator.clipboard.writeText(S.code);toast('Tulokset kopioitu. Liitä ne sähköpostiin.')}catch(_){ta.focus();ta.select();toast('Teksti valittu. Kopioi se Ctrl+C:llä tai Cmd+C:llä.')}return}
   if(a==='savecode'){const st=await saveFile('cn-simulaatio-tulokset'+(S.sess.nick?'-'+S.sess.nick.replace(/[^A-Za-z0-9_-]/g,''):'')+'.txt',S.code);if(st==='saved')toast('Tiedosto tallennettu. Liitä se sähköpostiin.');else if(st==='fail')toast('Tallennus ei onnistunut. Kopioi tulokset tekstinä.');return}
   if(a==='import'){const txt=document.getElementById('imp-text').value;if(!txt.trim()){S.importMsg={err:true,text:'Liitä ensin sähköpostin teksti.'};render();return}
